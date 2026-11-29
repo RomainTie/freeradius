@@ -50,10 +50,10 @@ options:
     choices: [ipv4, ipv6]
   secret:
     description:
-      - Shared secret of the client. At most 31 characters, the limit of FreeRADIUS.
+      - Shared secret of the client. At most 31 bytes, the limit of FreeRADIUS, which the web GUI checks.
       - It must not contain a single quote or a backslash. The package writes the secret between single quotes, where a backslash
         escapes the next character. The web GUI asks to escape both. The module refuses them, so that the stored secret is the
-        one FreeRADIUS uses.
+        one FreeRADIUS uses. It also refuses a line break, which would break the configuration of FreeRADIUS.
       - Required to create a client. When omitted, the stored secret is kept.
     type: str
   proto:
@@ -183,13 +183,15 @@ DEFAULTS = dict(
     varclientpasswordinput="",
     description="",
 )
-# freeradius_validate_clients() of the package
-SHORTNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
-DESCRIPTION_RE = re.compile(r"^[a-zA-Z0-9 _,.;:+=()-]*$")
-# FreeRADIUS limits the shared secret to 31 characters
+# freeradius_validate_clients() of the package. The web GUI trims its inputs, so the expressions end with \Z, which a
+# trailing line break does not match, rather than $
+SHORTNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]+\Z")
+DESCRIPTION_RE = re.compile(r"^[a-zA-Z0-9 _,.;:+=()-]*\Z")
+ADDRESS_PREFIX_RE = re.compile(r"^(.+)/(\d+)\Z")
+# FreeRADIUS limits the shared secret to 31 characters, which the web GUI counts in bytes
 SECRET_MAX_LENGTH = 31
 # The package writes the NAS login and password without quotes
-UNQUOTED_RE = re.compile(r"""^[^\s'"\\]*$""")
+UNQUOTED_RE = re.compile(r"""^[^\s'"\\]*\Z""")
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 REDACTED_PREVIOUS = "(previous value)"
@@ -260,10 +262,10 @@ class PFSenseFreeRADIUSClientModule(PFSenseModuleBase):
         if secret is not None:
             if not secret:
                 self.module.fail_json(msg="secret must not be empty")
-            if len(secret) > SECRET_MAX_LENGTH:
-                self.module.fail_json(msg="secret must be at most {0} characters long".format(SECRET_MAX_LENGTH))
-            if "'" in secret or "\\" in secret:
-                self.module.fail_json(msg="secret must not contain a single quote or a backslash")
+            if len(secret.encode("utf-8")) > SECRET_MAX_LENGTH:
+                self.module.fail_json(msg="secret must be at most {0} bytes long".format(SECRET_MAX_LENGTH))
+            if re.search(r"['\\\r\n]", secret):
+                self.module.fail_json(msg="secret must not contain a single quote, a backslash or a line break")
         if params.get("max_connections") is not None and params["max_connections"] < 0:
             self.module.fail_json(msg="max_connections must be 0 or more")
         for option in ("nas_login", "nas_password"):
@@ -276,7 +278,7 @@ class PFSenseFreeRADIUSClientModule(PFSenseModuleBase):
         """ the address checks of freeradius_validate_clients() """
         if address == "*":
             return
-        match = re.match(r"^(.+)/(\d+)$", address)
+        match = ADDRESS_PREFIX_RE.match(address)
         if ipversion == "ipv4":
             if match:
                 if not self.pfsense.is_ipv4_address(match.group(1)) or not 1 <= int(match.group(2)) <= 32:

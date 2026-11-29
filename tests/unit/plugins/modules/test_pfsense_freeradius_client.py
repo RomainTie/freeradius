@@ -168,6 +168,10 @@ class TestPFSenseFreeRADIUSClientModule(TestPFSenseModule):
         self.run_module(changed=True, shortname="switch1", secret="s" * 31)
         self.assertEqual(self.entries()[1]["varclientsharedsecret"], "s" * 31)
 
+    def test_secret_of_31_bytes(self):
+        self.run_module(changed=True, shortname="switch1", secret="s" + "é" * 15)
+        self.assertEqual(self.entries()[1]["varclientsharedsecret"], "s" + "é" * 15)
+
     def test_delete_and_repeat(self):
         result = self.run_module(changed=True, shortname="switch1", state="absent", _ansible_diff=True)
         self.assertEqual(result["commands"], ["delete freeradius_client 'switch1'"])
@@ -213,9 +217,19 @@ class TestPFSenseFreeRADIUSClientModule(TestPFSenseModule):
         ("address is required to create a client", dict(shortname="new", secret="fake-secret")),
         ("secret is required to create a client", dict(shortname="new", address="192.0.2.20")),
         ("secret must not be empty", dict(shortname="switch1", secret="")),
-        ("secret must be at most 31 characters long", dict(shortname="switch1", secret="s" * 32)),
-        ("secret must not contain a single quote or a backslash", dict(shortname="switch1", secret="fake'secret")),
-        ("secret must not contain a single quote or a backslash", dict(shortname="switch1", secret="fake\\secret")),
+        ("secret must be at most 31 bytes long", dict(shortname="switch1", secret="s" * 32)),
+        # The web GUI counts bytes: 16 characters of 2 bytes each
+        ("secret must be at most 31 bytes long", dict(shortname="switch1", secret="é" * 16)),
+        ("secret must not contain a single quote, a backslash or a line break", dict(shortname="switch1", secret="fake'secret")),
+        ("secret must not contain a single quote, a backslash or a line break", dict(shortname="switch1", secret="fake\\secret")),
+        # A secret encrypted from the output of echo ends with a line break
+        ("secret must not contain a single quote, a backslash or a line break", dict(shortname="switch1", secret="fake-secret\n")),
+        ("secret must not contain a single quote, a backslash or a line break", dict(shortname="switch1", secret="fake\rsecret")),
+        # The web GUI trims its inputs: a trailing line break must not pass the checks
+        ("shortname may only contain", dict(shortname="switch1\n", secret="fake-secret")),
+        ("address must be an IPv4 address or network", dict(shortname="switch1", address="192.0.2.0/28\n")),
+        ("nas_login must not contain whitespace, quotes or backslashes", dict(shortname="switch1", nas_login="radius\n")),
+        ("description may only contain", dict(shortname="switch1", description="Core switch\n")),
         ("address must be an IPv4 address or network", dict(shortname="switch1", address="192.0.2.300")),
         ("address must be an IPv4 address or network", dict(shortname="switch1", address="192.0.2.0/0")),
         ("address must be an IPv4 address or network", dict(shortname="switch1", address="192.0.2.0/33")),
