@@ -55,6 +55,7 @@ This package assumes that the FreeRADIUS pfSense package has been installed.
 ## Modules
 The following modules are currently available:
 
+* [pfsense_freeradius_client](plugins/modules/pfsense_freeradius_client.py) for the NAS clients of FreeRADIUS
 * [pfsense_freeradius_sync](plugins/modules/pfsense_freeradius_sync.py) for the XMLRPC sync settings of the FreeRADIUS package
 
 ## License
